@@ -1,6 +1,6 @@
 # Security policy
 
-Skram, Skram Vault, Skram Tunnel, and Skram Chat are distributed as closed-source binaries. The source is not published, so a patch cannot be accepted, but a vulnerability report is wanted, and a public issue is the wrong place to report one.
+Skram, Skram Vault, Skram Tunnel, and Skram Chat are distributed as closed-source binaries. Skram Studios does not publish the source, so it cannot accept a patch, but it wants your vulnerability report, and a public issue is the wrong place for one.
 
 ## Reporting a vulnerability
 
@@ -18,4 +18,4 @@ Please include:
 - what you did, what you expected, and what happened
 - whatever you can share about impact and how to reproduce it
 
-There is no promised response time and no bounty. Please do not open a public issue for a suspected vulnerability.
+Skram Studios promises no response time and pays no bounty. Please do not open a public issue for a suspected vulnerability.

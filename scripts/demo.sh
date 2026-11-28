@@ -4,56 +4,92 @@
 # config, queue, vault, page, throwaway Synapse and Quick Tunnel, a clean environment.
 # It reads nothing from any checkout: only the installed casks and public Docker images.
 #
-# Usage: scripts/demo.sh   (needs the four casks, vhs, ffmpeg, jq and a running Docker;
-#                           the first run pulls images)
+# Usage: scripts/demo.sh   (needs the four casks, vhs, ffmpeg, jq, python3, curl, git, and a
+#                           running Docker with the compose plugin; the first run pulls images)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 repo=$PWD
 
 missing() { echo "demo.sh: $1 is not installed ($2)" >&2; exit 1; }
-for tool in vhs ffmpeg jq docker python3 curl git; do
+for tool in vhs ffmpeg jq python3 curl git; do
     command -v "$tool" >/dev/null || missing "$tool" "brew install $tool"
 done
 prefix=$(brew --prefix 2>/dev/null) || missing brew "https://brew.sh"
 for tool in skram skram-vault skram-tunnel skram-chat; do
     [ -x "$prefix/bin/$tool" ] || missing "$tool" "brew install skramstudios/tap/$tool"
 done
-docker info >/dev/null 2>&1 || { echo "demo.sh: the Docker engine is not answering" >&2; exit 1; }
 
 root=/tmp/skramstudios-demo
 home=$root/home
+rc_dir=$root/rc
 synapse_image=matrixdotorg/synapse:v1.165.0
 page_image=nginx:1.27-alpine
 synapse_name=skramstudios-demo-synapse
 page_name=skramstudios-demo-page
 tunnel_project=skramstudios-demo-tunnel
+# The other agent's build, in seconds: the recorded deploy waits behind it. The tape waits
+# for the deploy's own output, so this is the one number that sets how long the wait lasts.
+build_secs=12
+
+# The sandbox's PATH: the casks copied under $root/bin first, then the system's and Docker's.
+sandbox_path="$root/bin:/usr/bin:/bin:/usr/local/bin:$prefix/bin"
+env PATH="$sandbox_path" sh -c 'command -v docker' >/dev/null ||
+    missing docker "install Docker Desktop or OrbStack"
+docker_host=$(env PATH="$sandbox_path" docker context inspect --format '{{.Endpoints.docker.Host}}')
+env PATH="$sandbox_path" DOCKER_HOST="$docker_host" docker info >/dev/null 2>&1 ||
+    { echo "demo.sh: the Docker engine is not answering" >&2; exit 1; }
+
+# Never replace another owner's tunnel: one tunnel at a time on this machine.
+if [ "$("$prefix/bin/skram-tunnel" status --json 2>/dev/null | jq -r '.running // false')" = true ]; then
+    echo "demo.sh: a tunnel is running on this machine; stop it first (skram-tunnel stop)" >&2
+    exit 1
+fi
+
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 synapse_port=$(free_port)
 page_port=$(free_port)
 
 # env -i hides the caller's environment; the daemon address rides along, the registry logins do not.
 sandbox_env=(env -i HOME="$home" USER=sam TERM=xterm-256color LANG=en_US.UTF-8
-    SKRAM_TUNNEL_PROJECT="$tunnel_project" COMPOSE_PROGRESS=quiet
-    DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')" DOCKER_CONFIG="$root/.docker"
-    PATH="$root/bin:/usr/bin:/bin:$prefix/bin")
+    SKRAM_TUNNEL_PROJECT="$tunnel_project" COMPOSE_PROGRESS=quiet RC_DIR="$rc_dir"
+    DEMO_PAGE_PORT="$page_port" DEMO_PAGE_NAME="$page_name" DEMO_PAGE_IMAGE="$page_image"
+    DEMO_BUILD_SECS="$build_secs"
+    DOCKER_HOST="$docker_host" DOCKER_CONFIG="$root/.docker" PATH="$sandbox_path")
 
-cleanup() {
-    status=$?
+# Run a command for at most 20 seconds, then kill it.
+bounded() {
+    "$@" &
+    local pid=$! _
+    for _ in $(seq 20); do
+        kill -0 "$pid" 2>/dev/null || { wait "$pid" || true; return 0; }
+        sleep 1
+    done
+    kill -9 "$pid" 2>/dev/null || true
+}
+
+# Leftovers before the run and whatever the run made, on any exit; every stop is bounded.
+teardown() {
+    local status=$?
     trap - EXIT
-    "${sandbox_env[@]}" skram-tunnel stop >/dev/null 2>&1 || true
-    "${sandbox_env[@]}" skram kill >/dev/null 2>&1 || true
-    docker rm -f "$synapse_name" "$page_name" >/dev/null 2>&1 || true
+    if [ -x "$root/bin/skram-tunnel" ]; then
+        bounded "${sandbox_env[@]}" skram-tunnel stop >/dev/null 2>&1 || true
+        bounded "${sandbox_env[@]}" skram kill >/dev/null 2>&1 || true
+    fi
+    bounded docker rm -f "$synapse_name" "$page_name" >/dev/null 2>&1 || true
+    local stale
+    stale=$(docker ps -aq --filter "label=com.docker.compose.project=$tunnel_project" 2>/dev/null || true)
+    # shellcheck disable=SC2086 # container ids, one per word
+    [ -z "$stale" ] || bounded docker rm -f $stale >/dev/null 2>&1 || true
     # The processor and the tunnel run from $root/bin; nothing of them may outlive the sandbox.
     pkill -f "$root/bin/" 2>/dev/null || true
     sleep 1
     rm -rf "$root" "$repo/.demo-frames"
-    exit $status
+    return "$status"
 }
-trap cleanup EXIT
-docker rm -f "$synapse_name" "$page_name" >/dev/null 2>&1 || true
-rm -rf "$root" "$repo/.demo-frames"
-mkdir -p "$root/bin" "$root/.docker" "$home/.config/skram" "$home/dev/site/public" "$root/synapse"
+teardown
+trap teardown EXIT
+mkdir -p "$root/bin" "$root/.docker" "$rc_dir" "$home/.config/skram" "$home/dev/site/public" "$root/synapse"
 
 # The sandbox HOME hides Docker's compose plugin; point at the real plugin directory only.
 plugins=$(dirname "$(readlink -f "$HOME/.docker/cli-plugins/docker-compose" 2>/dev/null || echo "$HOME/.docker/cli-plugins/docker-compose")")
@@ -62,38 +98,42 @@ printf '{"cliPluginsExtraDirs":["%s"]}\n' "$plugins" > "$root/.docker/config.jso
 for tool in skram skram-vault skram-tunnel skram-chat; do
     cp "$(readlink -f "$prefix/bin/$tool")" "$root/bin/$tool"
 done
+"${sandbox_env[@]}" docker compose version >/dev/null 2>&1 ||
+    missing "the docker compose plugin" "it ships with Docker Desktop and OrbStack"
 
 # Warm every image before vhs starts, so the recording shows no pulls.
 for image in "$synapse_image" "$page_image" traefik:v3.4 cloudflare/cloudflared:latest; do
-    docker pull -q "$image" >/dev/null
+    "${sandbox_env[@]}" docker pull -q "$image" >/dev/null
 done
 
 # A fixed author for the commits of the sandbox.
 printf '[user]\n\tname = sam\n\temail = sam@example.com\n[init]\n\tdefaultBranch = main\n' > "$home/.gitconfig"
 
-# The page, and the deploy that serves it: the same step another agent's job holds the
-# lane for, so the recorded deploy waits its turn.
+# The page, and the deploy that serves it: the build is the step another agent's job holds
+# the lane for, so the recorded deploy waits its turn. The ports and names come from the
+# environment the sandbox runs under.
 echo '<!doctype html><meta charset=utf-8><title>Review build</title><h1>Review build</h1><p>The new checkout flow, ready for a look.</p>' > "$home/dev/site/public/index.html"
-cat > "$home/dev/site/ops.sh" <<EOT
+cat > "$home/dev/site/ops.sh" <<'EOT'
 #!/usr/bin/env bash
-case "\$1" in
+case "$1" in
   build)   # build the site
-    echo "building the site…"; sleep 14; echo "built" ;;
+    echo "building the site…"; sleep "$DEMO_BUILD_SECS"; echo "built" ;;
   deploy)  # serve the review build on a local port
-    echo "serving the review build on http://127.0.0.1:$page_port"
-    docker rm -f $page_name >/dev/null 2>&1 || true
-    docker run -d --name $page_name -p 127.0.0.1:$page_port:80 \\
-        -v "\$PWD/public:/usr/share/nginx/html:ro" $page_image >/dev/null
-    for _ in \$(seq 30); do curl -fsS http://127.0.0.1:$page_port/ >/dev/null 2>&1 && break; sleep 0.5; done
+    echo "serving the review build on http://127.0.0.1:$DEMO_PAGE_PORT"
+    docker rm -f "$DEMO_PAGE_NAME" >/dev/null 2>&1 || true
+    docker run -d --name "$DEMO_PAGE_NAME" -p "127.0.0.1:$DEMO_PAGE_PORT:80" \
+        -v "$PWD/public:/usr/share/nginx/html:ro" "$DEMO_PAGE_IMAGE" >/dev/null
+    for _ in $(seq 30); do curl -fsS "http://127.0.0.1:$DEMO_PAGE_PORT/" >/dev/null 2>&1 && break; sleep 0.5; done
     echo "up" ;;
   *) echo "usage: ops.sh build|deploy"; exit 1 ;;
 esac
 EOT
 chmod +x "$home/dev/site/ops.sh"
-git -C "$home/dev/site" init -q .
-git -C "$home/dev/site" remote add origin https://github.com/example/site.git
-git -C "$home/dev/site" add -A
-git -C "$home/dev/site" commit -qm "review build"
+git_sandbox=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$home/dev/site")
+"${git_sandbox[@]}" init -q -b main .
+"${git_sandbox[@]}" remote add origin https://github.com/example/site.git
+"${git_sandbox[@]}" add -A
+"${git_sandbox[@]}" -c user.name=sam -c user.email=sam@example.com commit -qm "review build"
 
 # skram and skram-vault: one config file, one project, one vault with a seeded gotcha.
 "${sandbox_env[@]}" bash -c 'cd ~/dev/site && skram init --detect . --yes && skram-vault init ~/vault --namespace site --yes --no-sync' >/dev/null
@@ -148,17 +188,32 @@ for name in workstation sam; do
         -u "$name" --password-file /dev/stdin --no-admin http://localhost:8008 >/dev/null <<< "demo-$name-password"
 done
 printf 'demo-workstation-password' > "$root/workstation.pw"
-"${sandbox_env[@]}" bash -c 'cd ~/dev/site && skram-chat login < '"$root"'/workstation.pw' >/dev/null
+# shellcheck disable=SC2016 # the inner shell expands $1
+"${sandbox_env[@]}" bash -c 'cd ~/dev/site && skram-chat login < "$1"' _ "$root/workstation.pw" >/dev/null
 
 # The tape types the page's address, a different port every run.
-sed -e "s|@PAGE@|http://127.0.0.1:$page_port|g" -e "s|@ROOT@|$root|g" scripts/demo.tape > "$root/demo.tape"
+sed -e "s|@PAGE@|http://127.0.0.1:$page_port|g" scripts/demo.tape > "$root/demo.tape"
 "${sandbox_env[@]}" vhs -q "$root/demo.tape"
 
-# The tape records each step's exit status in a hidden line; any but 0 fails the regeneration.
-for step in build lore deploy tunnel qr note; do
-    rc=$(cat "$root/$step.rc" 2>/dev/null || echo missing)
-    [ "$rc" = 0 ] || { echo "demo.sh: the recorded '$step' step did not exit 0 (rc: $rc)" >&2; exit 1; }
-done
+# The tape's prompt hook appended one exit code per prompt, one per typed line. Fewer lines
+# means a step outlasted its Sleep; a non-zero one means a command failed.
+expect=$(grep -c ' Enter$' scripts/demo.tape)
+if [ ! -f "$rc_dir/rcs" ]; then
+    echo "demo.sh: the tape recorded no exit codes" >&2
+    exit 1
+fi
+n=0
+while read -r code; do
+    n=$((n + 1))
+    if [ "$code" != 0 ]; then
+        echo "demo.sh: prompt $n followed a command that exited $code" >&2
+        exit 1
+    fi
+done < "$rc_dir/rcs"
+if [ "$n" -lt "$expect" ]; then
+    echo "demo.sh: $n exit codes recorded, expected $expect (a step outlasted its Sleep?)" >&2
+    exit 1
+fi
 
 # vhs's own GIF encode fails silently on ffmpeg 9: overlay its text and cursor frames here.
 ffmpeg -y -loglevel error -framerate 20 -i .demo-frames/frame-text-%05d.png \

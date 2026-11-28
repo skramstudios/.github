@@ -9,15 +9,15 @@ Small command-line tools for working on one machine alongside coding agents. Eac
 | [Skram Tunnel](https://github.com/skramstudios/skram-tunnel) | Shares a local app and the identity provider in front of it on one public URL, so a reviewer on a phone can get past the login page. |
 | [Skram Chat](https://github.com/skramstudios/skram-chat) | Messages between your coding agents and you, across machines, on a [Matrix](https://matrix.org) server you host. |
 
-The products are free to use. Install one with Homebrew:
+The agent tools are free to use. Install one with Homebrew:
 
 ```bash
 brew install skramstudios/tap/<name>   # skram, skram-vault, skram-tunnel, or skram-chat
 ```
 
-Without Homebrew, take the binary for macOS or Linux from the releases page of the product's own repository. The source is not published at the moment. Questions and bugs go to Issues on the product's own repository; see [SUPPORT.md](https://github.com/skramstudios/.github/blob/main/SUPPORT.md).
+Without Homebrew, take the binary for macOS or Linux from the releases page of the tool's own repository. The source is not published at the moment. Questions and bugs go to Issues on the tool's own repository; see [Support](https://github.com/skramstudios/.github/blob/main/SUPPORT.md).
 
-They share one optional config file, `~/.config/skram/config.yaml`. Each product reads its own block and ignores the rest: see [config.md](https://github.com/skramstudios/.github/blob/main/config.md).
+They share one optional config file, `~/.config/skram/config.yaml`. Each tool reads its own block and ignores the rest: see [One config file, four tools](https://github.com/skramstudios/.github/blob/main/config.md).
 
 ## Studio projects
 

@@ -11,47 +11,50 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 35ms
 Set Framerate 20
 
-# vhs cannot wait on text once the output has scrolled, so each step sleeps for its known
-# length; a hidden line after it records the command's exit status for demo.sh to check.
-# Another agent's build holds the lane first.
+# Hidden: pipefail, and each prompt appends the last command's exit code to $RC_DIR/rcs, so
+# demo.sh can fail on any step that exited non-zero or outlasted its Sleep. vhs cannot wait
+# on text once the output has scrolled, so those steps sleep for their known length.
 Hide
-Type "cd ~/dev/site && set -o pipefail && clear" Enter
-Type "SKRAM_ACTOR=cursor skram run site build --json > /dev/null; echo $? > @ROOT@/build.rc; export SKRAM_ACTOR=claude-code; clear" Enter
+Type `set -o pipefail; PROMPT_COMMAND='echo $? >> "$RC_DIR/rcs"'` Enter
+Type "cd ~/dev/site && clear" Enter
+# Another agent's build holds the lane first.
+Type "SKRAM_ACTOR=cursor skram run site build --json > /dev/null" Enter
+Type "export SKRAM_ACTOR=claude-code && clear" Enter
 Sleep 1s
 Show
 
 Type `skram-vault lore search "quick tunnel"` Enter
-Sleep 3s
+Sleep 2s
 Hide
-Type "echo $? > @ROOT@/lore.rc && clear" Enter
-Sleep 500ms
+Type "clear" Enter
+Sleep 300ms
 Show
 
+# The other agent's build is running; the deploy below queues behind it.
+Type "skram status" Enter
+Sleep 2500ms
 Type "skram run site deploy -f" Enter
-Sleep 15s
+Wait+Screen@60s /(?m)^up\s*$/
+Sleep 2s
 Hide
-Type "echo $? > @ROOT@/deploy.rc && clear" Enter
-Sleep 500ms
+Type "clear" Enter
+Sleep 300ms
 Show
 
 Type "skram-tunnel @PAGE@" Enter
 Sleep 14s
 Hide
-Type "echo $? > @ROOT@/tunnel.rc && clear" Enter
-Sleep 500ms
+Type "clear" Enter
+Sleep 300ms
 Show
 
 # The banner scrolls its top off a 33-row screen; status carries the share URL and the QR whole.
 Type "skram-tunnel status --json | jq -r '.share_url, .qr'" Enter
 Sleep 5s
 Hide
-Type "echo $? > @ROOT@/qr.rc && clear" Enter
-Sleep 500ms
+Type "clear" Enter
+Sleep 300ms
 Show
 
 Type `skram-chat note "review link is up, code in the banner"` Enter
 Sleep 3s
-Hide
-Type "echo $? > @ROOT@/note.rc" Enter
-Sleep 500ms
-Show

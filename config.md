@@ -8,7 +8,7 @@ Every Skram tool reads `~/.config/skram/config.yaml` (or the file `--config` nam
 | `vault:` | skram-vault | where the vault is, and whether specs and tickets are on |
 | `projects:`, `workflows:`, `reaper:`, `guard:` | skram | what can be queued, and against which shared resource |
 | `tunnel:` | skram-tunnel | named targets worth sharing |
-| `chat:` | skram-chat | the Matrix server, this machine's account on it, and who may answer it |
+| `chat:` | skram-chat | the Matrix server, this machine's account on it, and the people it invites to each room it makes |
 
 ## `repos:`
 
