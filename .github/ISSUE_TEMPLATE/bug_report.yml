@@ -10,6 +10,7 @@ body:
         - Skram
         - Skram Vault
         - Skram Tunnel
+        - Skram Chat
     validations:
       required: true
   - type: input
