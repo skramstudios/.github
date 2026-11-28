@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# demo.sh — regenerate the org page's recording (profile/demo.gif) with vhs: the four
-# Homebrew tools working together, in a sandbox under /tmp/skramstudios-demo with its own
-# config, queue, vault, page, throwaway Synapse and Quick Tunnel, a clean environment.
-# It reads nothing from any checkout: only the installed casks and public Docker images.
-#
-# Usage: scripts/demo.sh   (needs the four casks, vhs, ffmpeg, jq, python3, curl, git, and a
-#                           running Docker with the compose plugin; the first run pulls images)
+# Regenerates profile/demo.gif with vhs from the installed casks and public images only, in a sandbox under /tmp/skramstudios-demo.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -28,11 +22,9 @@ page_image=nginx:1.27-alpine
 synapse_name=skramstudios-demo-synapse
 page_name=skramstudios-demo-page
 tunnel_project=skramstudios-demo-tunnel
-# The other agent's build, in seconds: the recorded deploy waits behind it. The tape waits
-# for the deploy's own output, so this is the one number that sets how long the wait lasts.
+# The other agent's build length, the one number that sets how long the recorded deploy waits.
 build_secs=12
 
-# The sandbox's PATH: the casks copied under $root/bin first, then the system's and Docker's.
 sandbox_path="$root/bin:/usr/bin:/bin:/usr/local/bin:$prefix/bin"
 env PATH="$sandbox_path" sh -c 'command -v docker' >/dev/null ||
     missing docker "install Docker Desktop or OrbStack"
@@ -68,7 +60,7 @@ bounded() {
     kill -9 "$pid" 2>/dev/null || true
 }
 
-# Leftovers before the run and whatever the run made, on any exit; every stop is bounded.
+# Before the run (leftovers) and on exit; every stop is bounded.
 teardown() {
     local status=$?
     trap - EXIT
@@ -109,9 +101,7 @@ done
 # A fixed author for the commits of the sandbox.
 printf '[user]\n\tname = sam\n\temail = sam@example.com\n[init]\n\tdefaultBranch = main\n' > "$home/.gitconfig"
 
-# The page, and the deploy that serves it: the build is the step another agent's job holds
-# the lane for, so the recorded deploy waits its turn. The ports and names come from the
-# environment the sandbox runs under.
+# build is what another agent's job holds the lane for; ports and names come from the sandbox env.
 echo '<!doctype html><meta charset=utf-8><title>Review build</title><h1>Review build</h1><p>The new checkout flow, ready for a look.</p>' > "$home/dev/site/public/index.html"
 cat > "$home/dev/site/ops.sh" <<'EOT'
 #!/usr/bin/env bash
@@ -195,8 +185,7 @@ printf 'demo-workstation-password' > "$root/workstation.pw"
 sed -e "s|@PAGE@|http://127.0.0.1:$page_port|g" scripts/demo.tape > "$root/demo.tape"
 "${sandbox_env[@]}" vhs -q "$root/demo.tape"
 
-# The tape's prompt hook appended one exit code per prompt, one per typed line. Fewer lines
-# means a step outlasted its Sleep; a non-zero one means a command failed.
+# One exit per typed line; fewer means a step outlasted its Sleep.
 expect=$(grep -c ' Enter$' scripts/demo.tape)
 if [ ! -f "$rc_dir/rcs" ]; then
     echo "demo.sh: the tape recorded no exit codes" >&2

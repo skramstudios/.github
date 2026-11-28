@@ -1,5 +1,4 @@
-# The org page's recording. scripts/demo.sh builds the sandbox, fills in the @…@ values
-# (a different page port every run) and encodes the frames; run that.
+# The org page's recording; run scripts/demo.sh, which fills in the @…@ values (a new port every run).
 Output .demo-frames/
 
 Set Shell bash
@@ -11,9 +10,7 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 35ms
 Set Framerate 20
 
-# Hidden: pipefail, and each prompt appends the last command's exit code to $RC_DIR/rcs, so
-# demo.sh can fail on any step that exited non-zero or outlasted its Sleep. vhs cannot wait
-# on text once the output has scrolled, so those steps sleep for their known length.
+# Each prompt appends its exit to $RC_DIR/rcs for demo.sh; vhs cannot wait on scrolled-off text, so steps sleep.
 Hide
 Type `set -o pipefail; PROMPT_COMMAND='echo $? >> "$RC_DIR/rcs"'` Enter
 Type "cd ~/dev/site && clear" Enter
@@ -30,7 +27,6 @@ Type "clear" Enter
 Sleep 300ms
 Show
 
-# The other agent's build is running; the deploy below queues behind it.
 Type "skram status" Enter
 Sleep 2500ms
 Type "skram run site deploy -f" Enter
